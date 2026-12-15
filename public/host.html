@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Host Player — Lagu Office Jukebox</title>
+  <meta name="theme-color" content="#080c14" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner wide">
+      <div class="brand">
+        <a href="/" class="brand-icon" aria-label="Daftar ruangan" title="Semua Ruangan">
+          <svg class="icon" viewBox="0 0 24 24" fill="white">
+            <path d="M8 5.14v14l11-7-11-7z"/>
+          </svg>
+        </a>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <span id="host-room-name" class="brand-title-text">Lagu</span>
+            <span class="role-tag">Host</span>
+          </div>
+          <span id="host-room-subtitle" class="brand-sub">Layar Utama &amp; Kontrol Admin</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <a href="/" class="pill clickable">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1"/>
+            <rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/>
+            <rect x="14" y="14" width="7" height="7" rx="1"/>
+          </svg>
+          <span class="hide-xs">Ruangan</span>
+        </a>
+        <span class="pill">
+          <span id="conn-dot" class="dot"></span>
+          <span id="online-count">0 rekan online</span>
+        </span>
+        <button id="open-qr-btn" class="btn btn-primary btn-sm" type="button">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7"/>
+            <rect x="14" y="3" width="7" height="7"/>
+            <rect x="3" y="14" width="7" height="7"/>
+            <path d="M14 14h3v3h-3zM20 14v3h-3M14 20h6"/>
+          </svg>
+          QR &amp; Passcode
+        </button>
+        <a id="remote-link-btn" href="/" class="pill clickable">Remote</a>
+        <button id="logout-btn" class="btn btn-danger btn-sm hidden" type="button">Kunci</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="host-main" class="page-main">
+    <div class="host-container">
+      <!-- Left Column: Video Player, Controls & Tabbed Settings -->
+      <div class="host-col">
+        <section class="card">
+          <div class="player-shell">
+            <div id="yt-player"></div>
+
+            <!-- Overlay for browser autoplay gesture -->
+            <div id="autoplay-overlay" class="player-overlay hidden">
+              <div class="player-overlay-icon">
+                <svg class="icon icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                </svg>
+              </div>
+              <h2>Aktifkan Audio Player</h2>
+              <p>Browser memerlukan satu klik agar musik YouTube dapat berputar otomatis dengan suara di speaker ruangan.</p>
+              <button id="activate-audio-btn" class="btn btn-primary" type="button">
+                Mulai Putar Audio
+              </button>
+            </div>
+
+            <!-- Overlay when queue is empty -->
+            <div id="idle-overlay" class="player-overlay">
+              <div class="player-overlay-icon">
+                <svg class="icon icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 18V5l12-2v13"/>
+                  <circle cx="6" cy="18" r="3"/>
+                  <circle cx="18" cy="16" r="3"/>
+                </svg>
+              </div>
+              <h2>Antrian Ruangan Masih Kosong</h2>
+              <p>Bagikan QR Code atau passcode ruangan agar rekan kantor bisa mulai mencari lagu dan menambah antrian.</p>
+              <button id="idle-qr-btn" class="btn btn-secondary btn-sm" type="button">
+                Tampilkan QR &amp; Passcode
+              </button>
+            </div>
+          </div>
+
+          <!-- Current Track Meta -->
+          <div class="host-track-bar">
+            <div style="min-width:0;flex:1;">
+              <div class="host-track-kicker">Sedang Diputar</div>
+              <h1 id="host-track-title" class="host-track-title">Belum ada lagu</h1>
+              <div id="host-track-meta" class="np-meta"></div>
+            </div>
+            <div id="host-skip-badge" class="pill pill-sm hidden" style="border-color:var(--amber-border);color:var(--amber-text);">
+              Vote Skip: <strong id="host-skip-count">0/3</strong>
+            </div>
+          </div>
+
+          <!-- Playback Controls -->
+          <div class="host-controls">
+            <div class="host-controls-group">
+              <button id="btn-play-pause" class="btn btn-primary" type="button" disabled>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                <span>Play / Pause</span>
+              </button>
+              <button id="btn-replay" class="btn btn-secondary" type="button" disabled>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="1 4 1 10 7 10"/>
+                  <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+                </svg>
+                Ulangi
+              </button>
+              <button id="btn-skip" class="btn btn-amber" type="button" disabled>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M5 4l10 8-10 8V4zm12 0h2v16h-2V4z"/>
+                </svg>
+                Skip
+              </button>
+            </div>
+
+            <div class="volume-wrap">
+              <button id="btn-mute" type="button" title="Mute / Unmute" aria-label="Mute / Unmute" style="display:flex;color:var(--text-secondary);"></button>
+              <input id="volume-slider" class="volume-slider" type="range" min="0" max="100" value="80" aria-label="Volume" />
+              <span id="volume-value" class="volume-value">80%</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tabbed Settings Card -->
+        <section class="card">
+          <div class="card-header" style="margin-bottom:12px;">
+            <div class="card-title">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+              Pengaturan Ruangan
+            </div>
+            <span class="card-subtitle">Khusus Host / Admin</span>
+          </div>
+
+          <div class="tabs" role="tablist">
+            <button id="stab-playback" class="tab-btn active" type="button">Antrian &amp; Voting</button>
+            <button id="stab-room" class="tab-btn" type="button">Ruangan &amp; Akses</button>
+          </div>
+
+          <!-- Tab 1: Queue & Voting -->
+          <div id="spanel-playback" class="settings-grid">
+            <div class="setting-box">
+              <span class="setting-label">Urutan Antrian</span>
+              <label class="switch-row">
+                <span>Auto-sort berdasarkan Upvote</span>
+                <input id="setting-sort-votes" class="toggle" type="checkbox" checked />
+              </label>
+            </div>
+
+            <div class="setting-box">
+              <span class="setting-label">Batas Vote-to-Skip</span>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <select id="setting-skip-mode" class="select select-sm" style="flex:1;">
+                  <option value="fixed">Jumlah suara tetap</option>
+                  <option value="auto">Otomatis (50% online)</option>
+                </select>
+                <input
+                  id="setting-skip-threshold"
+                  class="input input-sm"
+                  type="number"
+                  min="1"
+                  max="50"
+                  value="3"
+                  style="width:72px;"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Room & Access -->
+          <div id="spanel-room" class="settings-grid hidden">
+            <div class="setting-box full">
+              <span class="setting-label">Identitas, Passcode &amp; PIN Host</span>
+              <form id="room-meta-form" class="room-meta-grid">
+                <div>
+                  <div style="font-size:11.5px;color:var(--text-dim);margin-bottom:4px;">Nama Ruangan</div>
+                  <input id="setting-room-name" class="input input-sm" type="text" maxlength="40" required />
+                </div>
+                <div>
+                  <div style="font-size:11.5px;color:var(--text-dim);margin-bottom:4px;">Passcode (kosong = link bebas)</div>
+                  <input id="setting-room-passcode" class="input input-sm input-mono" type="text" maxlength="24" placeholder="Tanpa passcode" />
+                </div>
+                <div>
+                  <div style="font-size:11.5px;color:var(--text-dim);margin-bottom:4px;">Ganti PIN Host (opsional)</div>
+                  <input id="setting-room-pin" class="input input-sm" type="password" maxlength="24" placeholder="Kosongkan jika tetap" />
+                </div>
+                <button class="btn btn-secondary btn-sm" type="submit">Simpan Ruangan</button>
+              </form>
+            </div>
+
+            <div class="setting-box full">
+              <span class="setting-label">Domain / URL Publik untuk QR Code (Opsional)</span>
+              <form id="public-url-form" style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input
+                  id="setting-public-url"
+                  class="input input-sm"
+                  type="url"
+                  placeholder="Contoh: https://lagu.fadelnuariko.web.id"
+                  style="flex:1;min-width:220px;"
+                />
+                <button class="btn btn-secondary btn-sm" type="submit">Simpan URL</button>
+              </form>
+              <div class="danger-row">
+                <span style="font-size:12px;color:var(--text-dim);">
+                  Kosongkan untuk otomatis memakai domain saat ini, Cloudflare Tunnel, atau IP LAN.
+                </span>
+                <button id="btn-delete-room" class="btn btn-danger btn-sm" type="button">
+                  Hapus Ruangan Ini
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Column: Quick Search/Add + Queue & History -->
+      <div class="host-col sticky">
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <circle cx="11" cy="11" r="7"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              Cari Musik atau Paste Link
+            </div>
+          </div>
+
+          <form id="host-add-form" class="add-form" autocomplete="off">
+            <input
+              id="host-url-input"
+              class="input input-sm"
+              type="text"
+              placeholder="Ketik judul lagu atau paste link YouTube..."
+              required
+            />
+            <button id="host-add-btn" class="btn btn-primary btn-sm" type="submit">Cari</button>
+          </form>
+
+          <div class="search-bar-meta">
+            <div class="chip-group">
+              <button id="host-filter-music" class="chip-btn active" type="button">Khusus Musik</button>
+              <button id="host-filter-all" class="chip-btn" type="button">Semua</button>
+            </div>
+            <div id="host-add-feedback" class="form-hint"></div>
+          </div>
+
+          <div id="host-search-wrap" class="search-results-wrap hidden">
+            <div class="search-results-header">
+              <span id="host-search-title">Hasil Pencarian</span>
+              <button id="host-close-search" class="btn btn-secondary btn-xs" type="button">Tutup</button>
+            </div>
+            <div id="host-search-list" class="search-results-list" style="max-height:280px;"></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="tabs" role="tablist">
+            <button id="host-tab-queue" class="tab-btn active" type="button">
+              Antrian <span id="host-queue-count" class="count-badge">0</span>
+            </button>
+            <button id="host-tab-history" class="tab-btn" type="button">
+              History <span id="host-history-count" class="count-badge">0</span>
+            </button>
+          </div>
+
+          <div id="host-queue-toolbar" class="list-toolbar">
+            <span>Putar sekarang, naikkan #1, atau hapus</span>
+            <button id="btn-clear-queue" class="btn btn-danger btn-xs" type="button">Kosongkan</button>
+          </div>
+
+          <div id="host-history-toolbar" class="list-toolbar hidden">
+            <span>Riwayat lagu yang sudah diputar</span>
+            <button id="btn-clear-history" class="btn btn-danger btn-xs" type="button">Hapus History</button>
+          </div>
+
+          <div id="host-queue-list" class="track-list scrollable"></div>
+          <div id="host-history-list" class="track-list scrollable hidden"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    Lagu — Office YouTube Jukebox &middot; <a href="/">lagu.fadelnuariko.web.id</a>
+  </footer>
+
+  <!-- PIN Login Modal -->
+  <div id="pin-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <h2 id="pin-modal-title">Masuk Mode Host / Admin</h2>
+      <p>Masukkan PIN Host ruangan ini untuk mengaktifkan YouTube Player dan kontrol antrian.</p>
+      <form id="pin-form">
+        <input
+          id="pin-input"
+          class="input"
+          type="password"
+          inputmode="numeric"
+          placeholder="Masukkan PIN Host (default: 1234)"
+          required
+        />
+        <div id="pin-error" class="form-hint error" style="margin-top:6px;"></div>
+        <div class="modal-actions">
+          <a href="/" class="btn btn-secondary btn-sm">Semua Ruangan</a>
+          <button id="pin-submit-btn" class="btn btn-primary btn-sm" type="submit">Buka Host Player</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- QR Share Modal -->
+  <div id="qr-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal" style="text-align:center;">
+      <h2 id="qr-modal-title">Scan untuk Request Lagu</h2>
+      <p>Rekan ruangan ini cukup scan QR, buka link langsung, atau masukkan passcode di halaman utama.</p>
+      <div id="qr-passcode-wrap" style="margin:8px 0 4px;">
+        <div style="font-size:11.5px;color:var(--text-dim);margin-bottom:6px;">Passcode Ruangan (klik untuk salin)</div>
+        <button id="qr-passcode-badge" class="passcode-display clickable" type="button" title="Salin passcode">---</button>
+      </div>
+      <div class="qr-box">
+        <img id="qr-image" src="" alt="QR Code Remote Lagu" />
+      </div>
+      <div id="qr-source-label" style="font-size:12px;color:var(--text-dim);"></div>
+      <div class="url-copy-row">
+        <input id="share-url-input" class="input input-sm" type="text" readonly />
+        <button id="copy-share-btn" class="btn btn-primary btn-sm" type="button">Salin Link</button>
+      </div>
+      <div id="lan-list-box" style="margin-top:12px;text-align:left;font-size:12px;color:var(--text-muted);"></div>
+      <div style="margin-top:16px;">
+        <button id="close-qr-btn" class="btn btn-secondary btn-sm" type="button">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/host.js"></script>
+</body>
+</html>

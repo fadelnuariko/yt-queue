@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Remote — Lagu Office Jukebox</title>
+  <meta name="description" content="Cari lagu atau paste link YouTube untuk ikut antrikan musik di ruangan ini secara real-time." />
+  <meta property="og:title" content="Lagu — Office YouTube Jukebox" />
+  <meta property="og:description" content="Ikut antrikan lagu YouTube bareng rekan ruangan secara real-time." />
+  <meta name="theme-color" content="#080c14" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <a href="/" class="brand-icon" aria-label="Kembali ke daftar ruangan" title="Semua Ruangan">
+          <svg class="icon" viewBox="0 0 24 24" fill="white">
+            <path d="M8 5.14v14l11-7-11-7z"/>
+          </svg>
+        </a>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <span id="room-name-header" class="brand-title-text">Lagu</span>
+          </div>
+          <span class="brand-sub">Remote Antrian YouTube</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <a href="/" class="pill clickable" title="Kembali ke daftar ruangan">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1"/>
+            <rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/>
+            <rect x="14" y="14" width="7" height="7" rx="1"/>
+          </svg>
+          <span class="hide-xs">Ruangan</span>
+        </a>
+        <button id="share-room-btn" class="pill clickable" type="button" title="Salin link ruangan ini">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="18" cy="5" r="3"/>
+            <circle cx="6" cy="12" r="3"/>
+            <circle cx="18" cy="19" r="3"/>
+            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/>
+            <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+          </svg>
+          <span class="hide-xs">Bagikan</span>
+        </button>
+        <span class="pill" title="Jumlah rekan online di ruangan ini">
+          <span id="conn-dot" class="dot"></span>
+          <span id="online-count">0 online</span>
+        </span>
+        <button id="name-pill" class="pill clickable" type="button" title="Ubah nama kamu">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+            <circle cx="12" cy="7" r="4"/>
+          </svg>
+          <span id="user-name-label">Isi Nama</span>
+        </button>
+        <a id="host-link-btn" href="/host" class="pill clickable" title="Buka layar Host Player (butuh PIN)">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2"/>
+            <line x1="8" y1="21" x2="16" y2="21"/>
+            <line x1="12" y1="17" x2="12" y2="21"/>
+          </svg>
+          Host
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-main">
+    <div class="container">
+      <!-- Add / Search Card -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <circle cx="11" cy="11" r="7"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            Cari Musik atau Paste Link
+          </div>
+          <span class="card-subtitle">YouTube Search &middot; Watch &middot; Music &middot; Shorts</span>
+        </div>
+
+        <form id="add-form" class="add-form" autocomplete="off">
+          <div class="add-input-wrap has-icon">
+            <span class="input-leading-icon" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <circle cx="11" cy="11" r="7"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+            </span>
+            <input
+              id="yt-url-input"
+              class="input"
+              type="text"
+              placeholder="Ketik judul lagu / artis, atau paste link YouTube..."
+              required
+            />
+            <button id="paste-btn" class="paste-btn" type="button">Paste</button>
+          </div>
+          <button id="add-submit-btn" class="btn btn-primary" type="submit">
+            Cari Lagu
+          </button>
+        </form>
+
+        <div class="search-bar-meta">
+          <div class="chip-group" role="group" aria-label="Filter pencarian">
+            <button id="filter-music" class="chip-btn active" type="button">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M9 18V5l12-2v13"/>
+                <circle cx="6" cy="18" r="3"/>
+                <circle cx="18" cy="16" r="3"/>
+              </svg>
+              Khusus Musik
+            </button>
+            <button id="filter-all" class="chip-btn" type="button">Semua Video</button>
+          </div>
+          <div id="add-feedback" class="form-hint"></div>
+        </div>
+
+        <div id="search-results-wrap" class="search-results-wrap hidden">
+          <div class="search-results-header">
+            <span id="search-results-title">Hasil Pencarian</span>
+            <button id="close-search-btn" class="btn btn-secondary btn-xs" type="button">Tutup</button>
+          </div>
+          <div id="search-results-list" class="search-results-list"></div>
+        </div>
+      </section>
+
+      <!-- Now Playing Card -->
+      <section class="card now-playing-card">
+        <div id="np-backdrop" class="np-backdrop"></div>
+
+        <div class="card-header">
+          <div class="card-title">
+            <span id="eq-indicator" class="eq-bars paused" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </span>
+            Sedang Diputar
+          </div>
+          <span id="host-status-badge" class="pill pill-sm">
+            <span id="host-dot" class="dot offline"></span>
+            <span id="host-status-text">Player Host Offline</span>
+          </span>
+        </div>
+
+        <div id="now-playing-content">
+          <div class="empty-state" style="padding:22px 10px;">
+            Belum ada lagu yang diputar. Yuk cari lagu atau paste link YouTube pertama!
+          </div>
+        </div>
+
+        <div id="host-offline-banner" class="banner-warn hidden">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="12" y1="8" x2="12" y2="12"/>
+            <line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+          <span>Layar Player ruangan ini belum aktif. Buka halaman <strong>Host</strong> di PC/TV speaker ruangan agar musik otomatis berputar.</span>
+        </div>
+      </section>
+
+      <!-- Queue & History Tabs -->
+      <section class="card">
+        <div class="tabs" role="tablist">
+          <button id="tab-queue" class="tab-btn active" type="button" role="tab" aria-selected="true">
+            Antrian <span id="queue-count" class="count-badge">0</span>
+          </button>
+          <button id="tab-history" class="tab-btn" type="button" role="tab" aria-selected="false">
+            History <span id="history-count" class="count-badge">0</span>
+          </button>
+        </div>
+
+        <div id="queue-sort-note" class="list-toolbar">
+          <span id="sort-mode-label">Urutan otomatis berdasarkan Upvote terbanyak</span>
+          <span>Upvote untuk menaikkan lagu favorit</span>
+        </div>
+
+        <div id="queue-panel" class="track-list"></div>
+        <div id="history-panel" class="track-list hidden"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    Lagu — Office YouTube Jukebox &middot; <a href="/">lagu.fadelnuariko.web.id</a>
+  </footer>
+
+  <!-- Passcode Modal -->
+  <div id="passcode-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal">
+      <h2 id="passcode-modal-title">Masukkan Passcode Ruangan</h2>
+      <p>Ruangan ini dilindungi passcode. Minta passcode atau scan QR Code dari layar Host ruangan.</p>
+      <form id="passcode-form">
+        <input
+          id="passcode-input"
+          class="input input-mono"
+          type="text"
+          maxlength="24"
+          placeholder="Masukkan passcode..."
+          required
+        />
+        <div id="passcode-error" class="form-hint error" style="margin-top:6px;"></div>
+        <div class="modal-actions">
+          <a href="/" class="btn btn-secondary btn-sm">Semua Ruangan</a>
+          <button id="passcode-submit-btn" class="btn btn-primary btn-sm" type="submit">Masuk Ruangan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Name Modal -->
+  <div id="name-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal">
+      <h2>Siapa nama kamu?</h2>
+      <p>Nama ini akan tampil di antrian agar rekan ruangan tahu siapa yang request lagunya.</p>
+      <form id="name-form">
+        <input
+          id="name-input"
+          class="input"
+          type="text"
+          maxlength="32"
+          placeholder="Contoh: Fadel, Budi, Sari..."
+          required
+        />
+        <div class="modal-actions end">
+          <button id="name-cancel-btn" class="btn btn-secondary btn-sm" type="button">Batal</button>
+          <button class="btn btn-primary btn-sm" type="submit">Simpan Nama</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/remote.js"></script>
+</body>
+</html>

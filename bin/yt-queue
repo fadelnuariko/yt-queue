@@ -1,0 +1,273 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROJECT_DIR="/Users/fadelnuariko/yt-queue"
+LOG_DIR="$PROJECT_DIR/logs"
+DATA_DIR="$PROJECT_DIR/data"
+TUNNEL_URL_FILE="$DATA_DIR/tunnel-url.txt"
+ENV_FILE="$PROJECT_DIR/.env"
+
+UID_NUM="$(id -u)"
+DOMAIN="gui/$UID_NUM"
+APP_LABEL="com.fadel.yt-queue.app"
+TUNNEL_LABEL="com.fadel.yt-queue.tunnel"
+APP_PLIST="$HOME/Library/LaunchAgents/${APP_LABEL}.plist"
+TUNNEL_PLIST="$HOME/Library/LaunchAgents/${TUNNEL_LABEL}.plist"
+
+mkdir -p "$LOG_DIR" "$DATA_DIR"
+
+# Load PORT and HOST_PIN from .env if present
+PORT="3000"
+HOST_PIN="1234"
+if [[ -f "$ENV_FILE" ]]; then
+  env_port="$(grep -E '^PORT=' "$ENV_FILE" | tail -n 1 | cut -d'=' -f2- | tr -d '[:space:]"'"'" || true)"
+  env_pin="$(grep -E '^HOST_PIN=' "$ENV_FILE" | tail -n 1 | cut -d'=' -f2- | tr -d '[:space:]"'"'" || true)"
+  [[ -n "$env_port" ]] && PORT="$env_port"
+  [[ -n "$env_pin" ]] && HOST_PIN="$env_pin"
+fi
+
+# Colors
+BOLD=$'\033[1m'
+DIM=$'\033[2m'
+GREEN=$'\033[32m'
+YELLOW=$'\033[33m'
+RED=$'\033[31m'
+CYAN=$'\033[36m'
+RESET=$'\033[0m'
+
+is_loaded() {
+  launchctl print "$DOMAIN/$1" >/dev/null 2>&1
+}
+
+start_service() {
+  local label="$1"
+  local plist="$2"
+  if [[ ! -f "$plist" ]]; then
+    echo "${RED}Plist tidak ditemukan: $plist${RESET}" >&2
+    exit 1
+  fi
+  if is_loaded "$label"; then
+    launchctl kickstart "$DOMAIN/$label" >/dev/null 2>&1 || true
+  else
+    launchctl bootstrap "$DOMAIN" "$plist"
+  fi
+}
+
+stop_service() {
+  local label="$1"
+  if is_loaded "$label"; then
+    launchctl bootout "$DOMAIN/$label" >/dev/null 2>&1 || true
+  fi
+}
+
+restart_service() {
+  local label="$1"
+  local plist="$2"
+  stop_service "$label"
+  sleep 0.5
+  launchctl bootstrap "$DOMAIN" "$plist"
+}
+
+wait_for_app() {
+  local attempts=0
+  while (( attempts < 30 )); do
+    if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.5
+    ((attempts++))
+  done
+  return 1
+}
+
+wait_for_tunnel() {
+  local attempts=0
+  while (( attempts < 40 )); do
+    if [[ -s "$TUNNEL_URL_FILE" ]]; then
+      local url
+      url="$(tr -d '[:space:]' < "$TUNNEL_URL_FILE")"
+      if [[ "$url" == https://* ]]; then
+        echo "$url"
+        return 0
+      fi
+    fi
+    sleep 0.5
+    ((attempts++))
+  done
+  return 1
+}
+
+get_lan_ip() {
+  ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true
+}
+
+print_info() {
+  local app_status="${RED}STOPPED${RESET}"
+  local tunnel_status="${RED}STOPPED${RESET}"
+  if is_loaded "$APP_LABEL" && curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
+    app_status="${GREEN}RUNNING${RESET}"
+  elif is_loaded "$APP_LABEL"; then
+    app_status="${YELLOW}STARTING${RESET}"
+  fi
+
+  local tunnel_url=""
+  if is_loaded "$TUNNEL_LABEL"; then
+    if [[ -s "$TUNNEL_URL_FILE" ]]; then
+      tunnel_url="$(tr -d '[:space:]' < "$TUNNEL_URL_FILE")"
+      tunnel_status="${GREEN}RUNNING${RESET}"
+    else
+      tunnel_status="${YELLOW}CONNECTING${RESET}"
+    fi
+  fi
+
+  local lan_ip
+  lan_ip="$(get_lan_ip)"
+
+  echo ""
+  echo "${BOLD}==================================================${RESET}"
+  echo "${BOLD}  Office Jukebox (yt-queue) Service${RESET}"
+  echo "${BOLD}==================================================${RESET}"
+  echo "  App Service     : $app_status  ${DIM}($APP_LABEL)${RESET}"
+  echo "  Tunnel Service  : $tunnel_status  ${DIM}($TUNNEL_LABEL)${RESET}"
+  echo "--------------------------------------------------"
+  if [[ -n "$tunnel_url" ]]; then
+    echo "  ${GREEN}${BOLD}Tunnel Remote${RESET}   : ${CYAN}${BOLD}${tunnel_url}${RESET}"
+    echo "  Tunnel Host     : ${tunnel_url}/host"
+  else
+    echo "  Tunnel Remote   : ${YELLOW}(belum aktif / menunggu URL)${RESET}"
+  fi
+  echo "  Local Host      : http://localhost:${PORT}/host"
+  echo "  Local Remote    : http://localhost:${PORT}"
+  if [[ -n "$lan_ip" ]]; then
+    echo "  LAN Remote      : http://${lan_ip}:${PORT}"
+  fi
+  echo "  Host PIN        : ${BOLD}${HOST_PIN}${RESET}"
+  echo "${BOLD}==================================================${RESET}"
+  echo "${DIM}  Tips: 'yt-queue open' buka Host | 'yt-queue stop' matikan${RESET}"
+  echo ""
+}
+
+cmd_start() {
+  echo "${DIM}Menjalankan service yt-queue & Cloudflare Tunnel...${RESET}"
+  start_service "$APP_LABEL" "$APP_PLIST"
+  if ! wait_for_app; then
+    echo "${RED}Aplikasi gagal merespons di port $PORT. Cek log: yt-queue logs${RESET}" >&2
+    exit 1
+  fi
+
+  start_service "$TUNNEL_LABEL" "$TUNNEL_PLIST"
+  echo "${DIM}Menunggu link Cloudflare Tunnel...${RESET}"
+  if ! wait_for_tunnel >/dev/null; then
+    echo "${YELLOW}Tunnel butuh waktu lebih lama dari biasa. Cek 'yt-queue status' atau 'yt-queue logs'.${RESET}"
+  fi
+
+  print_info
+}
+
+cmd_stop() {
+  echo "${DIM}Menghentikan service yt-queue & Cloudflare Tunnel...${RESET}"
+  stop_service "$TUNNEL_LABEL"
+  stop_service "$APP_LABEL"
+  rm -f "$TUNNEL_URL_FILE"
+  echo "${GREEN}Service yt-queue & tunnel berhasil dihentikan.${RESET}"
+}
+
+cmd_restart() {
+  echo "${DIM}Me-restart service yt-queue & generate link tunnel baru...${RESET}"
+  rm -f "$TUNNEL_URL_FILE"
+  restart_service "$APP_LABEL" "$APP_PLIST"
+  if ! wait_for_app; then
+    echo "${RED}Aplikasi gagal start di port $PORT. Cek log: yt-queue logs${RESET}" >&2
+    exit 1
+  fi
+  restart_service "$TUNNEL_LABEL" "$TUNNEL_PLIST"
+  echo "${DIM}Menunggu link Cloudflare Tunnel baru...${RESET}"
+  wait_for_tunnel >/dev/null || true
+  print_info
+}
+
+cmd_new_link() {
+  echo "${DIM}Membuat ulang link Cloudflare Tunnel (server tetap berjalan)...${RESET}"
+  start_service "$APP_LABEL" "$APP_PLIST"
+  rm -f "$TUNNEL_URL_FILE"
+  restart_service "$TUNNEL_LABEL" "$TUNNEL_PLIST"
+  if ! wait_for_tunnel >/dev/null; then
+    echo "${YELLOW}Belum mendapat URL baru. Cek 'yt-queue logs'.${RESET}"
+  fi
+  print_info
+}
+
+cmd_open() {
+  open "http://localhost:${PORT}/host"
+}
+
+cmd_logs() {
+  touch "$LOG_DIR/app.log" "$LOG_DIR/tunnel.log"
+  echo "${DIM}Menampilkan live log (Tekan Ctrl+C untuk keluar)...${RESET}"
+  tail -n 30 -f "$LOG_DIR/app.log" "$LOG_DIR/tunnel.log"
+}
+
+cmd_help() {
+  cat <<EOF
+${BOLD}yt-queue${RESET} — Office YouTube Jukebox Service & Cloudflare Tunnel CLI
+
+${BOLD}Penggunaan:${RESET}
+  yt-queue               Jalankan service app + tunnel & tampilkan link
+  yt-queue start         Sama seperti 'yt-queue'
+  yt-queue status        Cek status service & tampilkan link tunnel aktif
+  yt-queue url           Cetak hanya URL tunnel aktif (cocok untuk copy/pipe)
+  yt-queue new-link      Generate link Cloudflare Tunnel baru tanpa stop musik
+  yt-queue restart       Restart app & tunnel service
+  yt-queue stop          Matikan service app & tunnel
+  yt-queue open          Buka halaman Host Player di browser
+  yt-queue logs          Lihat log live app & tunnel
+  yt-queue help          Tampilkan bantuan ini
+
+${BOLD}File Konfigurasi:${RESET}
+  Project  : $PROJECT_DIR
+  Env      : $ENV_FILE (ubah PORT atau HOST_PIN)
+  Logs     : $LOG_DIR/
+EOF
+}
+
+ACTION="${1:-start}"
+case "$ACTION" in
+  start)
+    cmd_start
+    ;;
+  stop)
+    cmd_stop
+    ;;
+  restart)
+    cmd_restart
+    ;;
+  new-link|tunnel)
+    cmd_new_link
+    ;;
+  status)
+    print_info
+    ;;
+  url)
+    if [[ -s "$TUNNEL_URL_FILE" ]]; then
+      tr -d '[:space:]' < "$TUNNEL_URL_FILE"
+      echo ""
+    else
+      echo "Tunnel belum aktif. Jalankan 'yt-queue' terlebih dahulu." >&2
+      exit 1
+    fi
+    ;;
+  open)
+    cmd_open
+    ;;
+  logs)
+    cmd_logs
+    ;;
+  help|-h|--help)
+    cmd_help
+    ;;
+  *)
+    echo "${RED}Perintah tidak dikenal: $ACTION${RESET}" >&2
+    cmd_help
+    exit 1
+    ;;
+esac

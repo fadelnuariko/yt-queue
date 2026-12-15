@@ -1,0 +1,16 @@
+[Unit]
+Description=Lagu - Office YouTube Jukebox (yt-queue)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/opt/yt-queue
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /opt/yt-queue/server.js
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
