@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Owner Panel — Lagu Office Jukebox</title>
+  <meta name="theme-color" content="#080c14" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner lobby">
+      <a href="/" class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24" fill="white">
+            <path d="M8 5.14v14l11-7-11-7z"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <span class="brand-title-text">Lagu</span>
+            <span class="role-tag">Owner</span>
+          </div>
+          <span class="brand-sub">Panel Kontrol Semua Ruangan</span>
+        </div>
+      </a>
+
+      <div class="topbar-actions">
+        <a href="/" class="pill clickable">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1"/>
+            <rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/>
+            <rect x="14" y="14" width="7" height="7" rx="1"/>
+          </svg>
+          Lobby
+        </a>
+        <button id="refresh-btn" class="btn btn-secondary btn-sm hidden" type="button">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"/>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+          </svg>
+          Refresh
+        </button>
+        <button id="admin-logout-btn" class="btn btn-danger btn-sm hidden" type="button">Kunci Owner</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-main">
+    <div id="admin-content" class="container lobby hidden">
+      <!-- Summary Stats -->
+      <section class="summary-grid">
+        <div class="stat-tile">
+          <div class="stat-tile-label">Slot Ruangan</div>
+          <div id="stat-rooms" class="stat-tile-value">0 / 10</div>
+          <div id="stat-rooms-sub" class="stat-tile-sub">Tersedia 10 slot</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">Host Aktif</div>
+          <div id="stat-hosts" class="stat-tile-value">0</div>
+          <div class="stat-tile-sub">Player sedang terbuka</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">Total Online</div>
+          <div id="stat-listeners" class="stat-tile-value">0</div>
+          <div class="stat-tile-sub">Rekan di semua ruangan</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">Auto-Hapus Idle</div>
+          <div id="stat-idle" class="stat-tile-value">Nonaktif</div>
+          <div id="stat-idle-sub" class="stat-tile-sub">Atur ROOM_IDLE_MINUTES di .env</div>
+        </div>
+      </section>
+
+      <!-- All Rooms Management -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            </svg>
+            Kelola Semua Ruangan
+          </div>
+          <span class="card-subtitle">Owner bisa melihat passcode/PIN, masuk Host, edit, atau hapus ruangan mana saja</span>
+        </div>
+
+        <div id="admin-rooms-grid" class="rooms-grid"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    Lagu — Owner Control Panel &middot; <a href="/">lagu.fadelnuariko.web.id</a>
+  </footer>
+
+  <!-- Owner PIN Login Modal -->
+  <div id="admin-pin-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <h2>Masuk Panel Owner</h2>
+      <p>Masukkan <strong>ADMIN_PIN</strong> dari file <code>.env</code> server untuk mengelola semua ruangan tanpa perlu tahu PIN Host masing-masing.</p>
+      <form id="admin-pin-form">
+        <input
+          id="admin-pin-input"
+          class="input"
+          type="password"
+          placeholder="Masukkan PIN Owner..."
+          required
+        />
+        <div id="admin-pin-error" class="form-hint error" style="margin-top:6px;"></div>
+        <div class="modal-actions">
+          <a href="/" class="btn btn-secondary btn-sm">Ke Lobby</a>
+          <button id="admin-pin-submit" class="btn btn-primary btn-sm" type="submit">Buka Panel Owner</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit Room Modal -->
+  <div id="edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal">
+      <h2 id="edit-modal-title">Edit Ruangan</h2>
+      <p>Ubah nama, passcode, atau reset PIN Host ruangan ini.</p>
+      <form id="edit-room-form">
+        <input id="edit-room-id" type="hidden" />
+        <div class="form-field">
+          <label for="edit-name-input">Nama Ruangan</label>
+          <input id="edit-name-input" class="input" type="text" maxlength="40" required />
+        </div>
+        <div class="form-field">
+          <label for="edit-passcode-input">Passcode (kosongkan = link terbuka)</label>
+          <input id="edit-passcode-input" class="input input-mono" type="text" maxlength="24" placeholder="Tanpa passcode" />
+        </div>
+        <div class="form-field">
+          <label for="edit-pin-input">Reset PIN Host (kosongkan jika tetap)</label>
+          <input id="edit-pin-input" class="input" type="text" maxlength="24" placeholder="Minimal 4 karakter" />
+        </div>
+        <div id="edit-error" class="form-hint error"></div>
+        <div class="modal-actions end">
+          <button id="edit-cancel-btn" class="btn btn-secondary btn-sm" type="button">Batal</button>
+          <button id="edit-submit-btn" class="btn btn-primary btn-sm" type="submit">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/admin.js"></script>
+</body>
+</html>

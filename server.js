@@ -2,6 +2,7 @@ require('dotenv').config();
 
 const http = require('http');
 const fs = require('fs');
+const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
 const express = require('express');
@@ -12,6 +13,19 @@ const { extractVideoId, fetchVideoMetadata, searchYouTube } = require('./lib/you
 const { RoomManager } = require('./lib/store');
 
 const PORT = Number(process.env.PORT) || 3000;
+
+// Owner / Admin: one master PIN that can manage every room (disabled when empty)
+const ADMIN_PIN = String(process.env.ADMIN_PIN || '').trim();
+
+// Auto-delete rooms that have been idle (no one connected) for N minutes. 0 = disabled.
+const ROOM_IDLE_MINUTES = Math.max(0, Number(process.env.ROOM_IDLE_MINUTES) || 0);
+const PROTECTED_ROOMS = new Set(
+  String(process.env.PROTECTED_ROOMS ?? 'utama')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+);
+const SERVER_STARTED_AT = Date.now();
 
 const app = express();
 app.set('trust proxy', 1);
@@ -141,6 +155,11 @@ function requireHost(socket, cb) {
   return info;
 }
 
+function touchRoom(roomId) {
+  const room = manager.getRoom(roomId);
+  if (room) room.lastActivityAt = Date.now();
+}
+
 function leaveCurrentRoom(socket) {
   const info = socketMeta.get(socket.id);
   if (!info || !info.roomId) return;
@@ -148,8 +167,143 @@ function leaveCurrentRoom(socket) {
   socket.leave(`room:${prevRoomId}`);
   info.roomId = null;
   info.isHost = false;
+  touchRoom(prevRoomId);
   syncRoomHostConnected(prevRoomId);
   broadcastRoomState(prevRoomId);
+}
+
+function roomHasConnections(roomId) {
+  for (const meta of socketMeta.values()) {
+    if (meta.roomId === roomId) return true;
+  }
+  return false;
+}
+
+/**
+ * Deletes a room, notifies everyone inside it, and detaches their sockets.
+ * reason: 'host' | 'admin' | 'idle'
+ */
+function destroyRoom(roomId, reason = 'host') {
+  const result = manager.deleteRoom(roomId);
+  if (!result.ok) return result;
+
+  io.to(`room:${roomId}`).emit('room:deleted', {
+    roomId,
+    name: result.deleted.name,
+    reason,
+  });
+
+  for (const [sid, meta] of socketMeta.entries()) {
+    if (meta.roomId === roomId) {
+      meta.roomId = null;
+      meta.isHost = false;
+      const targetSocket = io.sockets.sockets.get(sid);
+      if (targetSocket) targetSocket.leave(`room:${roomId}`);
+    }
+  }
+
+  broadcastLobby();
+  return result;
+}
+
+function getIdleExpiresAt(room) {
+  if (ROOM_IDLE_MINUTES <= 0 || PROTECTED_ROOMS.has(room.id) || roomHasConnections(room.id)) {
+    return null;
+  }
+  const lastActive = Math.max(room.lastActivityAt || room.createdAt || 0, SERVER_STARTED_AT);
+  return lastActive + ROOM_IDLE_MINUTES * 60 * 1000;
+}
+
+// --- Brute-force protection for Host PIN & Owner PIN ---
+
+const AUTH_MAX_FAILS = 8;
+const AUTH_WINDOW_MS = 10 * 60 * 1000;
+const AUTH_LOCK_MS = 10 * 60 * 1000;
+const authFailures = new Map(); // key -> { count, firstAt, lockedUntil }
+
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a), 'utf8');
+  const bb = Buffer.from(String(b), 'utf8');
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+function isAdminPin(pin) {
+  return Boolean(ADMIN_PIN) && typeof pin === 'string' && safeEqual(pin.trim(), ADMIN_PIN);
+}
+
+function getLockRemainingMs(key) {
+  const entry = authFailures.get(key);
+  if (!entry || !entry.lockedUntil) return 0;
+  return Math.max(0, entry.lockedUntil - Date.now());
+}
+
+function registerAuthFailure(key) {
+  const now = Date.now();
+  let entry = authFailures.get(key);
+  if (!entry || now - entry.firstAt > AUTH_WINDOW_MS) {
+    entry = { count: 0, firstAt: now, lockedUntil: 0 };
+  }
+  entry.count += 1;
+  if (entry.count >= AUTH_MAX_FAILS) {
+    entry.lockedUntil = now + AUTH_LOCK_MS;
+  }
+  authFailures.set(key, entry);
+}
+
+function lockMessage(ms) {
+  const mins = Math.max(1, Math.ceil(ms / 60000));
+  return `Terlalu banyak percobaan PIN salah. Coba lagi dalam ${mins} menit.`;
+}
+
+function clientKeyFromSocket(socket) {
+  const xff = socket.handshake.headers['x-forwarded-for'];
+  return (xff ? String(xff).split(',')[0].trim() : socket.handshake.address) || socket.id;
+}
+
+function requireAdmin(req, res, next) {
+  if (!ADMIN_PIN) {
+    return res.status(503).json({
+      ok: false,
+      adminDisabled: true,
+      error: 'Mode Owner belum aktif. Isi ADMIN_PIN di file .env server lalu restart aplikasi.',
+    });
+  }
+
+  const key = `admin:${req.ip}`;
+  const lockedMs = getLockRemainingMs(key);
+  if (lockedMs > 0) {
+    return res.status(429).json({ ok: false, locked: true, error: lockMessage(lockedMs) });
+  }
+
+  if (!isAdminPin(req.get('x-admin-pin') || '')) {
+    registerAuthFailure(key);
+    return res.status(401).json({ ok: false, error: 'PIN Owner salah.' });
+  }
+
+  authFailures.delete(key);
+  return next();
+}
+
+function getAdminRoomList() {
+  return Array.from(manager.rooms.values()).map((r) => ({
+    id: r.id,
+    name: r.name,
+    passcode: r.passcode,
+    hostPin: r.hostPin,
+    hostConnected: getRoomHostSocketIds(r.id).length > 0,
+    isPlaying: Boolean(r.playback.isPlaying && r.currentTrack),
+    currentTrack: r.currentTrack
+      ? { title: r.currentTrack.title, author: r.currentTrack.author, thumbnail: r.currentTrack.thumbnail }
+      : null,
+    queueLength: r.queue.length,
+    historyLength: r.history.length,
+    activeListeners: getRoomListenersCount(r.id),
+    createdAt: r.createdAt,
+    lastActivityAt: r.lastActivityAt,
+    protected: PROTECTED_ROOMS.has(r.id),
+    idleExpiresAt: getIdleExpiresAt(r),
+  }));
 }
 
 // --- Page Routes ---
@@ -168,6 +322,10 @@ app.get('/r/:roomId', (_req, res) => {
 
 app.get('/host/:roomId', (_req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'host.html'));
+});
+
+app.get('/admin', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
 });
 
 // --- REST API ---
@@ -329,6 +487,51 @@ app.get('/api/qr', async (req, res) => {
   }
 });
 
+// --- Owner / Admin API (requires x-admin-pin header) ---
+
+app.post('/api/admin/verify', requireAdmin, (_req, res) => {
+  res.json({
+    ok: true,
+    maxRooms: manager.maxRooms,
+    idleMinutes: ROOM_IDLE_MINUTES,
+    protectedRooms: Array.from(PROTECTED_ROOMS),
+  });
+});
+
+app.get('/api/admin/rooms', requireAdmin, (_req, res) => {
+  res.json({
+    ok: true,
+    maxRooms: manager.maxRooms,
+    idleMinutes: ROOM_IDLE_MINUTES,
+    protectedRooms: Array.from(PROTECTED_ROOMS),
+    rooms: getAdminRoomList(),
+  });
+});
+
+app.patch('/api/admin/rooms/:roomId', requireAdmin, (req, res) => {
+  const room = manager.getRoom(req.params.roomId);
+  if (!room) return res.status(404).json({ ok: false, error: 'Ruangan tidak ditemukan.' });
+
+  const { name, passcode, hostPin } = req.body || {};
+  const patch = {};
+  if (typeof name === 'string') patch.name = name;
+  if (typeof passcode === 'string') patch.passcode = passcode;
+  if (typeof hostPin === 'string' && hostPin.trim()) patch.hostPin = hostPin;
+
+  const result = manager.updateRoomMeta(room.id, patch);
+  if (!result.ok) return res.status(400).json(result);
+
+  broadcastRoomState(room.id);
+  return res.json({ ok: true });
+});
+
+app.delete('/api/admin/rooms/:roomId', requireAdmin, (req, res) => {
+  const result = destroyRoom(String(req.params.roomId || '').toLowerCase(), 'admin');
+  if (!result.ok) return res.status(404).json(result);
+  console.log(`[Admin] Room "${result.deleted.name}" (${result.deleted.id}) deleted by owner`);
+  return res.json({ ok: true });
+});
+
 // --- Socket.IO ---
 
 io.on('connection', (socket) => {
@@ -376,6 +579,7 @@ io.on('connection', (socket) => {
       isHost: false,
     });
     socket.join(`room:${room.id}`);
+    touchRoom(room.id);
 
     broadcastRoomState(room.id);
     return reply({ ok: true, room: { id: room.id, name: room.name } });
@@ -542,9 +746,19 @@ io.on('connection', (socket) => {
     if (!room) {
       return reply({ ok: false, notFound: true, error: 'Ruangan tidak ditemukan.' });
     }
-    if (!manager.verifyHostPin(room, payload.pin)) {
+    const authKey = `host:${clientKeyFromSocket(socket)}`;
+    const lockedMs = getLockRemainingMs(authKey);
+    if (lockedMs > 0) {
+      return reply({ ok: false, error: lockMessage(lockedMs) });
+    }
+
+    // Owner PIN unlocks the Host page of any room
+    const asOwner = isAdminPin(payload.pin);
+    if (!asOwner && !manager.verifyHostPin(room, payload.pin)) {
+      registerAuthFailure(authKey);
       return reply({ ok: false, error: 'PIN Host salah untuk ruangan ini.' });
     }
+    authFailures.delete(authKey);
 
     leaveCurrentRoom(socket);
 
@@ -557,7 +771,8 @@ io.on('connection', (socket) => {
     socket.join(`room:${room.id}`);
     syncRoomHostConnected(room.id);
     broadcastRoomState(room.id);
-    return reply({ ok: true, room: { id: room.id, name: room.name, passcode: room.passcode } });
+    touchRoom(room.id);
+    return reply({ ok: true, asOwner, room: { id: room.id, name: room.name, passcode: room.passcode } });
   });
 
   socket.on('host:logout', () => {
@@ -717,27 +932,10 @@ io.on('connection', (socket) => {
   socket.on('host:deleteRoom', (_payload, cb) => {
     const info = requireHost(socket, cb);
     if (!info) return;
-    const roomId = info.roomId;
-    const result = manager.deleteRoom(roomId);
+    const result = destroyRoom(info.roomId, 'host');
     if (!result.ok) {
       return typeof cb === 'function' && cb(result);
     }
-
-    io.to(`room:${roomId}`).emit('room:deleted', {
-      roomId,
-      name: result.deleted.name,
-    });
-
-    for (const [sid, meta] of socketMeta.entries()) {
-      if (meta.roomId === roomId) {
-        meta.roomId = null;
-        meta.isHost = false;
-        const targetSocket = io.sockets.sockets.get(sid);
-        if (targetSocket) targetSocket.leave(`room:${roomId}`);
-      }
-    }
-
-    broadcastLobby();
     if (typeof cb === 'function') cb({ ok: true });
   });
 
@@ -746,6 +944,7 @@ io.on('connection', (socket) => {
     const prevRoomId = info?.roomId || null;
     socketMeta.delete(socket.id);
     if (prevRoomId && manager.getRoom(prevRoomId)) {
+      touchRoom(prevRoomId);
       syncRoomHostConnected(prevRoomId);
       broadcastRoomState(prevRoomId);
     }
@@ -759,7 +958,38 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`  Lobby        : http://localhost:${PORT}`);
   console.log(`  Max Rooms    : ${manager.maxRooms}`);
   console.log(`  Active Rooms : ${manager.rooms.size}`);
+  console.log(`  Owner Panel  : ${ADMIN_PIN ? `http://localhost:${PORT}/admin` : 'disabled (set ADMIN_PIN)'}`);
+  console.log(`  Idle Delete  : ${ROOM_IDLE_MINUTES > 0 ? `${ROOM_IDLE_MINUTES} min (protected: ${Array.from(PROTECTED_ROOMS).join(', ') || '-'})` : 'disabled'}`);
   const lanUrls = getLanUrls();
   lanUrls.forEach((u) => console.log(`  LAN URL      : ${u}`));
   console.log('========================================\n');
 });
+
+// --- Auto-delete idle rooms ---
+if (ROOM_IDLE_MINUTES > 0) {
+  const idleMs = ROOM_IDLE_MINUTES * 60 * 1000;
+  const checkEveryMs = Math.min(60 * 1000, Math.max(5 * 1000, Math.floor(idleMs / 4)));
+
+  setInterval(() => {
+    const now = Date.now();
+    for (const room of Array.from(manager.rooms.values())) {
+      const expiresAt = getIdleExpiresAt(room);
+      if (expiresAt !== null && expiresAt <= now) {
+        const result = destroyRoom(room.id, 'idle');
+        if (result.ok) {
+          console.log(`[Idle] Room "${room.name}" (${room.id}) auto-deleted after ${ROOM_IDLE_MINUTES} min idle`);
+        }
+      }
+    }
+  }, checkEveryMs).unref();
+}
+
+// Housekeeping for stale brute-force entries
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, entry] of authFailures.entries()) {
+    if (now - entry.firstAt > AUTH_WINDOW_MS && (!entry.lockedUntil || entry.lockedUntil < now)) {
+      authFailures.delete(key);
+    }
+  }
+}, 10 * 60 * 1000).unref();

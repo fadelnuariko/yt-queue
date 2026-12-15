@@ -572,7 +572,13 @@
   });
 
   socket.on('room:deleted', (payload) => {
-    showToast(`Ruangan "${payload?.name || roomId}" telah dihapus oleh Host.`, 'warning');
+    const who =
+      payload?.reason === 'idle'
+        ? 'otomatis karena tidak aktif'
+        : payload?.reason === 'admin'
+          ? 'oleh Owner'
+          : 'oleh Host';
+    showToast(`Ruangan "${payload?.name || roomId}" telah dihapus ${who}.`, 'warning');
     setTimeout(() => {
       window.location.href = '/';
     }, 1500);

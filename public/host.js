@@ -332,7 +332,12 @@
       ensurePlayer();
       syncTrackToPlayer(false);
       fetchNetworkInfo();
-      showToast(`Mode Host aktif untuk ${res.room?.name || roomId}!`, 'success');
+      showToast(
+        res.asOwner
+          ? `Masuk sebagai Owner di ${res.room?.name || roomId}`
+          : `Mode Host aktif untuk ${res.room?.name || roomId}!`,
+        'success'
+      );
     });
   }
 
@@ -1000,6 +1005,16 @@
   socket.on('state:update', (newState) => {
     state = newState;
     renderAll();
+  });
+
+  socket.on('room:deleted', (payload) => {
+    localStorage.removeItem(STORAGE_PIN);
+    const who = payload?.reason === 'idle' ? 'otomatis karena tidak aktif' : payload?.reason === 'admin' ? 'oleh Owner' : 'oleh Host';
+    showToast(`Ruangan "${payload?.name || roomId}" dihapus ${who}.`, 'warning');
+    if (playerReady && player?.stopVideo) player.stopVideo();
+    setTimeout(() => {
+      window.location.href = '/';
+    }, 1500);
   });
 
   socket.on('host:loadTrack', () => {
